@@ -19,6 +19,9 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
@@ -94,23 +97,35 @@ public abstract class RegionFileStorageMixin {
     }
 
     /**
-     * @author LinearReader
-     * @reason Replace Anvil (.mca) chunk reading with Linear (.linear) format.
+     * Replaces Anvil (.mca) chunk reading with Linear (.linear) format.
+     * Uses a cancellable HEAD inject instead of @Overwrite so other mods can
+     * still inject into vanilla's read(ChunkPos) body without a Mixin conflict.
      */
-    @Overwrite(remap = false)
-    public CompoundTag read(ChunkPos pos) throws IOException {
+    @Inject(
+            method = "read(Lnet/minecraft/world/level/ChunkPos;)Lnet/minecraft/nbt/CompoundTag;",
+            at = @At("HEAD"),
+            cancellable = true,
+            remap = false
+    )
+    private void interceptRead(ChunkPos pos, CallbackInfoReturnable<CompoundTag> cir) throws IOException {
         IdleRecompressor.notifyIO();
         LinearRegionFile region = linearGetOrCreate(pos, true);
-        if (region == null) return null;
+        if (region == null) {
+            cir.setReturnValue(null);
+            return;
+        }
         try (DataInputStream dis = region.read(pos)) {
-            if (dis == null) return null;
+            if (dis == null) {
+                cir.setReturnValue(null);
+                return;
+            }
             boolean statsEnabled = LinearStats.isEnabled();
             long t = statsEnabled ? System.nanoTime() : 0L;
             CompoundTag tag = NbtIo.read(dis);
             if (statsEnabled) {
                 LinearStats.recordChunkDeserialize(System.nanoTime() - t);
             }
-            return tag;
+            cir.setReturnValue(tag);
         } catch (IOException e) {
             LinearRuntime.LOGGER.error("[LinearReader] Failed to read chunk {}: {}",
                     pos, e.getMessage(), e);
