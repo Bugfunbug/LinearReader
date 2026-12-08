@@ -42,13 +42,13 @@ public final class BrotliSupport {
     // single zstd-jni.jar), so the version number is baked into every name
     // here - bumping the Brotli4j version means updating this list too.
     private static final String[] EMBEDDED_JAR_RESOURCES = {
-            "/META-INF/linearreader-libs/brotli4j-1.23.0.jar",
-            "/META-INF/linearreader-libs/service-1.23.0.jar",
-            "/META-INF/linearreader-libs/native-linux-x86_64-1.23.0.jar",
-            "/META-INF/linearreader-libs/native-linux-aarch64-1.23.0.jar",
-            "/META-INF/linearreader-libs/native-osx-x86_64-1.23.0.jar",
-            "/META-INF/linearreader-libs/native-osx-aarch64-1.23.0.jar",
-            "/META-INF/linearreader-libs/native-windows-x86_64-1.23.0.jar",
+            "/META-INF/linearreader-libs/brotli4j-1.24.0.jar",
+            "/META-INF/linearreader-libs/service-1.24.0.jar",
+            "/META-INF/linearreader-libs/native-linux-x86_64-1.24.0.jar",
+            "/META-INF/linearreader-libs/native-linux-aarch64-1.24.0.jar",
+            "/META-INF/linearreader-libs/native-osx-x86_64-1.24.0.jar",
+            "/META-INF/linearreader-libs/native-osx-aarch64-1.24.0.jar",
+            "/META-INF/linearreader-libs/native-windows-x86_64-1.24.0.jar",
     };
 
     private static volatile Bridge bridge;
