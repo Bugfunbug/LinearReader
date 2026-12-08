@@ -154,16 +154,10 @@ sourceSets.main.resources {
 repositories {
     minecraft.mavenizer repositories
 
-    exclusiveContent {
-        forRepository {
-            // Tell Gradle to pull the legitimate file from Maven Central instead of your local disk
-            mavenCentral()
-        }
-        filter {
-            includeModule('org.lwjgl', 'lwjgl-freetype')
-        }
+    maven {
+        name = 'MojangLibraries'
+        url = 'https://libraries.minecraft.net/'
     }
-
     maven {
         name = 'MinecraftForge'
         url = 'https://maven.minecraftforge.net/'
