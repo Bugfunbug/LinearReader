@@ -16,16 +16,16 @@ import net.neoforged.neoforge.event.server.ServerStartingEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
-public final class NeoForge12111To263Bootstrap implements LoaderBootstrap {
+public final class NeoForge263Bootstrap implements LoaderBootstrap {
 
     private final MinecraftFamily minecraftFamily;
     private final LinearRuntime runtime;
 
-    public NeoForge12111To263Bootstrap(MinecraftFamily minecraftFamily, IEventBus modEventBus, ModContainer modContainer) {
+    public NeoForge263Bootstrap(MinecraftFamily minecraftFamily, IEventBus modEventBus, ModContainer modContainer) {
         this.minecraftFamily = minecraftFamily;
         this.runtime = installRuntime();
 
-        modContainer.registerConfig(ModConfig.Type.COMMON, NeoForgeLinearConfig.SPEC, "linearreader-server.toml");
+        modContainer.registerConfig(ModConfig.Type.LOCAL, NeoForgeLinearConfig.SPEC, "linearreader-server.toml");
         modEventBus.addListener(this::onConfigLoad);
         modEventBus.addListener(this::onConfigReload);
 

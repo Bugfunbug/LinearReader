@@ -3,7 +3,7 @@ package com.bugfunbug.linearreader.config;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
 /**
- * NeoForge-backed config bridge for the 1.21.11-26.3 loader family.
+ * NeoForge-backed config bridge for the 1.21.11-26.2 loader family.
  */
 public final class NeoForgeLinearConfig {
 
