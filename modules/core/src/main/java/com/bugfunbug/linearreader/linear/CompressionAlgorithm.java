@@ -46,8 +46,11 @@ public final class CompressionAlgorithm {
     /** Highest Brotli quality LinearReader will ever write for cold storage. */
     public static final int BROTLI_QUALITY = 11;
 
-    /** Highest Zstd level LinearReader will ever write for cold storage. */
-    public static final int ZSTD_LEVEL = 22;
+    /** Zstd level LinearReader targets for cold storage (idle recompress + backups). */
+    public static final int ZSTD_LEVEL = 19;
+
+    /** Highest Zstd level allowed in a .linear header. Keeps older files at 20-22 readable. */
+    public static final int ZSTD_MAX_LEVEL = 22;
 
     /** Added to a Brotli quality to get its rank, guaranteeing it always exceeds any Zstd rank (max 22). */
     private static final int BROTLI_RANK_OFFSET = 1000;
@@ -85,8 +88,8 @@ public final class CompressionAlgorithm {
 
     /** Encodes a Zstd level (1-22) into the single header byte value. */
     public static byte encodeZstd(int level) {
-        if (level < 1 || level > ZSTD_LEVEL) {
-            throw new IllegalArgumentException("Zstd level out of range 1-" + ZSTD_LEVEL + ": " + level);
+        if (level < 1 || level > ZSTD_MAX_LEVEL) {
+            throw new IllegalArgumentException("Zstd level out of range 1-" + ZSTD_MAX_LEVEL + ": " + level);
         }
         return (byte) level;
     }
@@ -110,7 +113,7 @@ public final class CompressionAlgorithm {
      *                                  this version doesn't know about).
      */
     public static Encoded decode(int unsignedHeaderByte) {
-        if (unsignedHeaderByte >= 1 && unsignedHeaderByte <= ZSTD_LEVEL) {
+        if (unsignedHeaderByte >= 1 && unsignedHeaderByte <= ZSTD_MAX_LEVEL) {
             return new Encoded(Algorithm.ZSTD, unsignedHeaderByte);
         }
         int brotliQuality = unsignedHeaderByte - BROTLI_OFFSET;

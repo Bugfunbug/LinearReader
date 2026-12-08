@@ -63,7 +63,7 @@ public final class FabricConfigIO {
         addInt(lines, "compressionLevel", config.compressionLevel,
                 "Zstd level used for normal .linear writes. Range: 1-22.",
                 "4-6 = recommended for normal server use.",
-                "22 = slowest, smallest output and is used by the idle recompressor.");
+                "22 = slowest, smallest output.");
         addInt(lines, "regionCacheSize", config.regionCacheSize,
                 "Maximum number of region files kept open in the cache.",
                 "Higher = faster repeated access across many regions.",

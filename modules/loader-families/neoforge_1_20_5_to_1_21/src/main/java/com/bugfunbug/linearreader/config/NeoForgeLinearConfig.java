@@ -42,7 +42,7 @@ public final class NeoForgeLinearConfig {
                 .comment(
                         "Zstd level used for normal .linear writes. Range: 1-22.",
                         "4-6 = recommended for normal server use.",
-                        "22 = slowest, smallest output and is used by the idle recompressor.",
+                        "22 = slowest, smallest output.",
                         "Default = 4"
                 )
                 .defineInRange("compressionLevel", 4, 1, 22);
