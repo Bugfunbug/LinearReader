@@ -60,6 +60,27 @@ public class LinearRegionFile {
     private static final ThreadLocal<CRC32> TL_CRC32 = ThreadLocal.withInitial(CRC32::new);
 
     /**
+     * Guards the moment a live .linear file is atomically replaced on disk
+     * (flush rename, recovery quarantine, idle-recompress commit). Held only
+     * around cheap file operations - never during compression - and never
+     * while taking any other lock, so it cannot take part in a deadlock.
+     * Striped so no per-file cleanup is needed.
+     */
+    private static final int REPLACE_LOCK_STRIPES = 64;
+    private static final java.util.concurrent.locks.ReentrantLock[] REPLACE_LOCKS =
+            new java.util.concurrent.locks.ReentrantLock[REPLACE_LOCK_STRIPES];
+    static {
+        for (int i = 0; i < REPLACE_LOCK_STRIPES; i++) {
+            REPLACE_LOCKS[i] = new java.util.concurrent.locks.ReentrantLock();
+        }
+    }
+
+    static java.util.concurrent.locks.ReentrantLock replaceLockFor(Path path) {
+        int h = path.toAbsolutePath().normalize().hashCode();
+        return REPLACE_LOCKS[(h & 0x7fffffff) % REPLACE_LOCK_STRIPES];
+    }
+
+    /**
      * Single-thread executor for backup writes.
      * Backups run at a higher compression level than live files, so write time is
      * significant — pushing them off the flush thread eliminates flush latency spikes.
@@ -869,7 +890,13 @@ public class LinearRegionFile {
 
         try {
             Files.createDirectories(quarantineDir);
-            Files.move(path, quarantinePath, StandardCopyOption.REPLACE_EXISTING);
+            java.util.concurrent.locks.ReentrantLock replaceLock = replaceLockFor(path);
+            replaceLock.lock();
+            try {
+                Files.move(path, quarantinePath, StandardCopyOption.REPLACE_EXISTING);
+            } finally {
+                replaceLock.unlock();
+            }
             LinearRuntime.LOGGER.error(
                     "[LinearReader] Quarantined corrupt file -> corrupted/{} " +
                             "(keep this for debugging, it is safe to delete)", corruptName);
@@ -1055,10 +1082,16 @@ public class LinearRegionFile {
         }
 
         long renameStartNs = System.nanoTime();
+        java.util.concurrent.locks.ReentrantLock replaceLock = replaceLockFor(path);
+        replaceLock.lock();
         try {
-            Files.move(wip, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (AtomicMoveNotSupportedException e) {
-            Files.move(wip, path, StandardCopyOption.REPLACE_EXISTING);
+            try {
+                Files.move(wip, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(wip, path, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            replaceLock.unlock();
         }
         long renameNs = System.nanoTime() - renameStartNs;
 

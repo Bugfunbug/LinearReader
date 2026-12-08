@@ -470,6 +470,46 @@ public final class IdleRecompressor {
         }
     }
 
+    /** Test-only: runs after compression finishes and before an in-place commit. */
+    private static volatile Runnable testBeforeCommitHook;
+
+    static void setTestBeforeCommitHook(Runnable hook) {
+        testBeforeCommitHook = hook;
+    }
+
+    /**
+     * True if the live file on disk is still exactly the file we read before
+     * compressing (same size and same 32-byte header, which includes the CRC32
+     * of the compressed body). Must be called while holding the replace lock.
+     * Any I/O problem or missing file counts as "changed".
+     */
+    private static boolean liveFileUnchangedSince(Path path, LinearRegionFile.EncodedLinearFile read) {
+        byte[] header = new byte[32];
+        try {
+            if (Files.size(path) != 40L + read.compressedBodyLength) return false;
+            try (java.io.InputStream in = Files.newInputStream(path)) {
+                if (in.readNBytes(header, 0, 32) < 32) return false;
+            }
+        } catch (IOException e) {
+            return false;
+        }
+        ByteBuffer hdr = ByteBuffer.wrap(header);
+        return hdr.getLong(0) == read.headerSignature
+                && header[8] == read.version
+                && hdr.getLong(9) == read.newestTimestamp
+                && header[17] == read.compressionLevel
+                && hdr.getShort(18) == read.chunkCount
+                && hdr.getLong(24) == read.storedCRC;
+    }
+
+    private static void moveReplacing(Path from, Path to) throws IOException {
+        try {
+            Files.move(from, to, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException e) {
+            Files.move(from, to, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
     private static boolean isRegionUnstable(Path path) {
         Path abs = path.toAbsolutePath().normalize();
         for (LinearRegionFile r : LinearRegionFile.ALL_OPEN) {
@@ -593,8 +633,8 @@ public final class IdleRecompressor {
             return new RecompressResult(RecompressOutcome.NO_SIZE_GAIN, 0L);
         }
 
-        byte  version    = encoded.version;
-        long  newestTs   = encoded.newestTimestamp;
+        byte version = encoded.version;
+        long newestTs = encoded.newestTimestamp;
         short chunkCount = encoded.chunkCount;
 
         CompressionAlgorithm.Encoded current;
@@ -715,10 +755,19 @@ public final class IdleRecompressor {
         outBuf.position(32 + newLen);
         outBuf.putLong(LINEAR_SIGNATURE);
 
-        // Only abort in-place recompression if the region is currently unstable.
-        // Backup creation (src != dst) is always safe to proceed.
-        if (src.toAbsolutePath().normalize().equals(dst.toAbsolutePath().normalize()) && isRegionUnstable(src)) {
-            return new RecompressResult(RecompressOutcome.UNSTABLE_SKIPPED, 0L);
+        // In-place recompression replaces the LIVE file, so it must be protected
+        // against a newer flush that landed while we were compressing (see the
+        // locked commit below). Backup creation (src != dst) never touches the
+        // live file and needs no such protection.
+        boolean inPlace = src.toAbsolutePath().normalize().equals(dst.toAbsolutePath().normalize());
+
+        if (inPlace) {
+            Runnable hook = testBeforeCommitHook;
+            if (hook != null) hook.run();
+            // Cheap early exit; the authoritative check is the locked one below.
+            if (isRegionUnstable(src)) {
+                return new RecompressResult(RecompressOutcome.UNSTABLE_SKIPPED, 0L);
+            }
         }
 
         Path dstParent = dst.getParent();
@@ -732,17 +781,31 @@ public final class IdleRecompressor {
         try (java.io.OutputStream os = Files.newOutputStream(wip)) {
             os.write(out, 0, 32 + newLen + 8);
         }
-        // In-place idle recompression just produced a high-compression file.
-        // If a backup already exists, reuse these bytes as the backup instead of
-        // compressing a second time on the backup thread.
-        if (src.toAbsolutePath().normalize().equals(dst.toAbsolutePath().normalize())) {
-            tryReuseAsBackup(dst, wip, targetAlgorithm);
-        }
-        try {
-            Files.move(wip, dst,
-                    StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (AtomicMoveNotSupportedException e) {
-            Files.move(wip, dst, StandardCopyOption.REPLACE_EXISTING);
+
+        if (inPlace) {
+            // Compare-and-swap: only replace the live file if it is still exactly
+            // what we read. The same lock is taken by LinearRegionFile's flush
+            // rename, so a flush cannot slip in between this check and the move.
+            java.util.concurrent.locks.ReentrantLock replaceLock = LinearRegionFile.replaceLockFor(dst);
+            replaceLock.lock();
+            try {
+                if (isRegionUnstable(src) || !liveFileUnchangedSince(src, encoded)) {
+                    try {
+                        Files.deleteIfExists(wip);
+                    } catch (IOException ignored) {
+                    }
+                    return new RecompressResult(RecompressOutcome.UNSTABLE_SKIPPED, 0L);
+                }
+                moveReplacing(wip, dst);
+            } finally {
+                replaceLock.unlock();
+            }
+            // Only after a successful commit: if a backup already exists, reuse the
+            // freshly committed (verified) live file as the backup. Doing this before
+            // the commit could copy stale data into the backup.
+            tryReuseAsBackup(dst, dst, targetAlgorithm);
+        } else {
+            moveReplacing(wip, dst);
         }
 
         return new RecompressResult(RecompressOutcome.UPGRADED, compBodyLen - (long) newLen);
