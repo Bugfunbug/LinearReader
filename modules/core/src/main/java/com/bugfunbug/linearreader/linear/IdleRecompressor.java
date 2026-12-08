@@ -732,6 +732,12 @@ public final class IdleRecompressor {
         try (java.io.OutputStream os = Files.newOutputStream(wip)) {
             os.write(out, 0, 32 + newLen + 8);
         }
+        // In-place idle recompression just produced a high-compression file.
+        // If a backup already exists, reuse these bytes as the backup instead of
+        // compressing a second time on the backup thread.
+        if (src.toAbsolutePath().normalize().equals(dst.toAbsolutePath().normalize())) {
+            tryReuseAsBackup(dst, wip, targetAlgorithm);
+        }
         try {
             Files.move(wip, dst,
                     StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
@@ -740,6 +746,53 @@ public final class IdleRecompressor {
         }
 
         return new RecompressResult(RecompressOutcome.UPGRADED, compBodyLen - (long) newLen);
+    }
+
+    /**
+     * Reuses a freshly written, already-compressed recompress .wip file as the backup,
+     * so no second compression is needed. Never throws and never blocks the live
+     * upgrade: any problem just leaves the existing backup untouched.
+     *
+     * Rules (kept deliberately simple):
+     *  - backups must be enabled (this also covers pregen suppression)
+     *  - the configured backup algorithm must equal the algorithm just written
+     *  - a backup must already exist (first-time backups still use the normal path)
+     *  - the wip file must pass verifyOnDisk before it can replace anything
+     *  - the old backup is replaced atomically, never deleted first
+     */
+    private static void tryReuseAsBackup(Path livePath, Path wip,
+                                         CompressionAlgorithm.Algorithm writtenAlgorithm) {
+        if (!DHPregenMonitor.isBackupEnabled()) return;
+        if (algorithmFromConfigValue(LinearConfig.getBackupCompressionAlgorithm()) != writtenAlgorithm) return;
+
+        Path backup = LinearRegionFile.backupPathFor(livePath);
+        if (!Files.exists(backup)) return;
+
+        // Ends in ".recompress.wip" so startup cleanup deletes it if we crash mid-copy.
+        Path backupTmp = backup.resolveSibling(backup.getFileName() + ".copy.recompress.wip");
+        try {
+            if (!LinearRegionFile.verifyOnDisk(wip).ok) {
+                LinearRuntime.LOGGER.warn(
+                        "[LinearReader] Not reusing recompressed {} as backup: it failed verification.",
+                        livePath.getFileName());
+                return;
+            }
+            Files.copy(wip, backupTmp, StandardCopyOption.REPLACE_EXISTING);
+            try {
+                Files.move(backupTmp, backup,
+                        StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(backupTmp, backup, StandardCopyOption.REPLACE_EXISTING);
+            }
+            LinearRuntime.LOGGER.debug("[LinearReader] Reused recompressed {} as its backup.",
+                    livePath.getFileName());
+        } catch (IOException | RuntimeException e) {
+            LinearRuntime.LOGGER.warn("[LinearReader] Could not reuse recompressed {} as backup: {}",
+                    livePath.getFileName(), e.getMessage());
+            try {
+                Files.deleteIfExists(backupTmp);
+            } catch (IOException ignored) {}
+        }
     }
 
     private static CompressionAlgorithm.Algorithm algorithmFromConfigValue(String configValue) {
