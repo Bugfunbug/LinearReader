@@ -634,8 +634,13 @@ public final class LinearRuntime {
                     }
                 }
                 if (!emergencyCandidates.isEmpty()) {
+                    java.util.Map<LinearRegionFile, Long> estimatedRamBytes =
+                            new IdentityHashMap<>(emergencyCandidates.size());
+                    for (LinearRegionFile region : emergencyCandidates) {
+                        estimatedRamBytes.put(region, region.estimateRamBytes());
+                    }
                     emergencyCandidates.sort(java.util.Comparator
-                            .comparingLong(LinearRegionFile::estimateRamBytes)
+                            .comparingLong((LinearRegionFile region) -> estimatedRamBytes.get(region))
                             .reversed());
                     int emergencyLimit = Math.min(emergencyCandidates.size(), 8);
                     int queuedNow = 0;
@@ -680,9 +685,13 @@ public final class LinearRuntime {
                         inFlightFlushCount.get()
                 );
                 if (dirtyCandidates.size() > dirtyLimit) {
+                    java.util.Map<LinearRegionFile, Double> priorities =
+                            new IdentityHashMap<>(dirtyCandidates.size());
+                    for (LinearRegionFile region : dirtyCandidates) {
+                        priorities.put(region, StoragePolicyManager.pressureFlushPriority(region, nowNs));
+                    }
                     dirtyCandidates.sort(java.util.Comparator
-                            .comparingDouble((LinearRegionFile region) ->
-                                    StoragePolicyManager.pressureFlushPriority(region, nowNs))
+                            .comparingDouble((LinearRegionFile region) -> priorities.get(region))
                             .reversed());
                     int toQueue = dirtyCandidates.size() - dirtyLimit;
                     for (int i = 0; i < toQueue; i++) {
