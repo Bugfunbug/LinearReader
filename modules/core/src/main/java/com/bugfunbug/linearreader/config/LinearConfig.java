@@ -1,5 +1,7 @@
 package com.bugfunbug.linearreader.config;
 
+import com.bugfunbug.linearreader.LinearStats;
+
 /**
  * Loader-agnostic config values for LinearReader.
  *
@@ -44,6 +46,7 @@ public final class LinearConfig {
     private static volatile String  backupCompressionAlgorithm = ZSTD;
     private static volatile String  idleRecompressAlgorithm    = ZSTD;
     private static volatile boolean backupOnConvert = true;
+    private static volatile boolean requireBenchReset = true;
 
     // -------------------------------------------------------------------------
     // Getters — called everywhere in mod logic
@@ -73,6 +76,7 @@ public final class LinearConfig {
     public static String  getBackupCompressionAlgorithm() { return backupCompressionAlgorithm; }
     public static String  getIdleRecompressAlgorithm()    { return idleRecompressAlgorithm; }
     public static boolean isBackupOnConvert()             { return backupOnConvert; }
+    public static boolean isRequireBenchReset()           { return requireBenchReset; }
 
 
     // -------------------------------------------------------------------------
@@ -129,6 +133,18 @@ public final class LinearConfig {
     /** Pushed separately from update() so existing update(...) callers stay unchanged. */
     public static void setBackupOnConvert(boolean backupOnConvert) {
         LinearConfig.backupOnConvert = backupOnConvert;
+    }
+
+    /**
+     * Pushed separately from update() for the same reason as setBackupOnConvert.
+     * When false, statistic collection starts automatically instead of waiting
+     * for /linearreader bench reset. Never turns collection back off.
+     */
+    public static void setRequireBenchReset(boolean requireBenchReset) {
+        LinearConfig.requireBenchReset = requireBenchReset;
+        if (!requireBenchReset) {
+            LinearStats.enable();
+        }
     }
 
     /**

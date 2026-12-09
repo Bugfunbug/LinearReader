@@ -37,6 +37,7 @@ public final class ForgeLinearConfig {
     private static final ForgeConfigSpec.ConfigValue<String> IDLE_RECOMPRESS_ALGORITHM;
     private static final ForgeConfigSpec.ConfigValue<String> BACKUP_COMPRESSION_ALGORITHM;
     private static final ForgeConfigSpec.BooleanValue BACKUP_ON_CONVERT;
+    private static final ForgeConfigSpec.BooleanValue REQUIRE_BENCH_RESET;
 
     static {
         ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
@@ -225,6 +226,14 @@ public final class ForgeLinearConfig {
                         "Default = true"
                 )
                 .define("backupOnConvert", true);
+        REQUIRE_BENCH_RESET = builder
+                .comment(
+                        "Controls statistic collection (/linearreader bench, graph and the storage report).",
+                        "If true, statistics stay off until /linearreader bench reset is run.",
+                        "If false, statistics are collected automatically from startup.",
+                        "Default = true"
+                )
+                .define("requireBenchReset", true);
 
         SPEC = builder.build();
     }
@@ -260,5 +269,6 @@ public final class ForgeLinearConfig {
                 BACKUP_COMPRESSION_ALGORITHM.get()
         );
         LinearConfig.setBackupOnConvert(BACKUP_ON_CONVERT.get());
+        LinearConfig.setRequireBenchReset(REQUIRE_BENCH_RESET.get());
     }
 }

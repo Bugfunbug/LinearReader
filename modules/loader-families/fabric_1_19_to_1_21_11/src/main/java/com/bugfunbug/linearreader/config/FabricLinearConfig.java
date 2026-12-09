@@ -74,6 +74,13 @@ public class FabricLinearConfig {
     public boolean backupOnConvert = true;
 
     /**
+     * Statistic collection (/linearreader bench, graph, storage report).
+     * If true, collection stays off until /linearreader bench reset is run.
+     * If false, collection starts automatically.
+     */
+    public boolean requireBenchReset = true;
+
+    /**
      * If true, converts every legacy .mca file in the world to .linear immediately
      * on startup, before the world becomes joinable. If false, conversion still
      * happens automatically for the whole world, but runs in the background after

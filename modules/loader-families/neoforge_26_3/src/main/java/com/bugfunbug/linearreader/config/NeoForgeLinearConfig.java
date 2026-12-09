@@ -33,6 +33,7 @@ public final class NeoForgeLinearConfig {
     private static final ModConfigSpec.ConfigValue<String> IDLE_RECOMPRESS_ALGORITHM;
     private static final ModConfigSpec.ConfigValue<String> BACKUP_COMPRESSION_ALGORITHM;
     private static final ModConfigSpec.BooleanValue BACKUP_ON_CONVERT;
+    private static final ModConfigSpec.BooleanValue REQUIRE_BENCH_RESET;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -219,6 +220,14 @@ public final class NeoForgeLinearConfig {
                         "Default = true"
                 )
                 .define("backupOnConvert", true);
+        REQUIRE_BENCH_RESET = builder
+                .comment(
+                        "Controls statistic collection (/linearreader bench, graph and the storage report).",
+                        "If true, statistics stay off until /linearreader bench reset is run.",
+                        "If false, statistics are collected automatically from startup.",
+                        "Default = true"
+                )
+                .define("requireBenchReset", true);
 
         SPEC = builder.build();
     }
@@ -250,5 +259,6 @@ public final class NeoForgeLinearConfig {
                 BACKUP_COMPRESSION_ALGORITHM.get()
         );
         LinearConfig.setBackupOnConvert(BACKUP_ON_CONVERT.get());
+        LinearConfig.setRequireBenchReset(REQUIRE_BENCH_RESET.get());
     }
 }

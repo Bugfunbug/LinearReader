@@ -62,5 +62,6 @@ public final class Fabric119To12111Bootstrap implements LoaderBootstrap {
                 cfg.backupCompressionAlgorithm
         );
         LinearConfig.setBackupOnConvert(cfg.backupOnConvert);
+        LinearConfig.setRequireBenchReset(cfg.requireBenchReset);
     }
 }

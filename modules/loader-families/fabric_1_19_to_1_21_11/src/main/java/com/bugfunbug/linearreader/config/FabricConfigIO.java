@@ -142,6 +142,11 @@ public final class FabricConfigIO {
                 "the backup is created the next time that region is saved after a change.",
                 "Only applies when backupEnabled = true.",
                 "Default = true");
+        addBool(lines, "requireBenchReset", config.requireBenchReset,
+                "Controls statistic collection (/linearreader bench, graph and the storage report).",
+                "If true, statistics stay off until /linearreader bench reset is run.",
+                "If false, statistics are collected automatically from startup.",
+                "Default = true");
 
         try {
             Files.createDirectories(path.getParent());
@@ -191,6 +196,7 @@ public final class FabricConfigIO {
                     case "idleRecompressAlgorithm" -> config.idleRecompressAlgorithm = parseAlgorithm(key, value, config.idleRecompressAlgorithm);
                     case "backupCompressionAlgorithm" -> config.backupCompressionAlgorithm = parseAlgorithm(key, value, config.backupCompressionAlgorithm);
                     case "backupOnConvert" -> config.backupOnConvert = parseBoolean(key, value, config.backupOnConvert);
+                    case "requireBenchReset" -> config.requireBenchReset = parseBoolean(key, value, config.requireBenchReset);
                     default -> {}
                 }
             }
