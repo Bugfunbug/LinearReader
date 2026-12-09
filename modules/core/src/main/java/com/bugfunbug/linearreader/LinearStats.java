@@ -81,6 +81,40 @@ public final class LinearStats {
     public final LongAdder residentReloads    = new LongAdder();
     public final LongAdder residentEvictions  = new LongAdder();
 
+    // ------------------------------------------------------------------
+    // Backups (one backup thread; recorded per finished backup)
+    // ------------------------------------------------------------------
+    public final LongAdder backupsCreated   = new LongAdder();
+    public final LongAdder backupsRefreshed = new LongAdder();
+    public final LongAdder backupNs         = new LongAdder();
+
+    // ------------------------------------------------------------------
+    // Idle recompression (in-place upgrades of live files only)
+    // ------------------------------------------------------------------
+    public final LongAdder recompressJobs         = new LongAdder();
+    public final LongAdder recompressNs           = new LongAdder();
+    public final LongAdder recompressBytesSaved   = new LongAdder();
+    public final LongAdder recompressDiscarded    = new LongAdder();
+    public final LongAdder recompressDiscardedNs  = new LongAdder();
+
+    // ------------------------------------------------------------------
+    // Blocking flush/close waits (the caller thread is stuck until done)
+    // ------------------------------------------------------------------
+    public final LongAdder  barrierCount         = new LongAdder();
+    public final LongAdder  barrierNs            = new LongAdder();
+    public final AtomicLong maxBarrierNs         = new AtomicLong(0);
+    public final LongAdder  serverBarrierCount   = new LongAdder();
+    public final LongAdder  serverBarrierNs      = new LongAdder();
+    public final AtomicLong maxServerBarrierNs   = new AtomicLong(0);
+
+    // ------------------------------------------------------------------
+    // Java-side reusable buffer growth. ALWAYS on and NEVER reset: these
+    // describe memory that exists, not activity in a time window.
+    // ------------------------------------------------------------------
+    public final LongAdder flushBufferBytes     = new LongAdder();
+    public final LongAdder readBufferBytes      = new LongAdder();
+    public final LongAdder recompressBufferBytes = new LongAdder();
+
     // Wall-clock time of the last reset (or mod init).
     public volatile long resetTimeMs = System.currentTimeMillis();
 
@@ -158,6 +192,57 @@ public final class LinearStats {
     public static void recordResidentReload()   { if (enabled) INSTANCE.residentReloads.increment(); }
     public static void recordResidentEviction() { if (enabled) INSTANCE.residentEvictions.increment(); }
 
+    public static void recordBackup(boolean refresh, long elapsedNs) {
+        if (!enabled) return;
+        (refresh ? INSTANCE.backupsRefreshed : INSTANCE.backupsCreated).increment();
+        INSTANCE.backupNs.add(elapsedNs);
+    }
+
+    public static void recordRecompressDone(long elapsedNs, long bytesSaved) {
+        if (!enabled) return;
+        INSTANCE.recompressJobs.increment();
+        INSTANCE.recompressNs.add(elapsedNs);
+        INSTANCE.recompressBytesSaved.add(Math.max(0L, bytesSaved));
+    }
+
+    public static void recordRecompressDiscarded(long elapsedNs) {
+        if (!enabled) return;
+        INSTANCE.recompressDiscarded.increment();
+        INSTANCE.recompressDiscardedNs.add(elapsedNs);
+    }
+
+    public static void recordBlockingBarrier(long elapsedNs, boolean onServerThread) {
+        if (!enabled) return;
+        LinearStats s = INSTANCE;
+        s.barrierCount.increment();
+        s.barrierNs.add(elapsedNs);
+        updateMax(s.maxBarrierNs, elapsedNs);
+        if (onServerThread) {
+            s.serverBarrierCount.increment();
+            s.serverBarrierNs.add(elapsedNs);
+            updateMax(s.maxServerBarrierNs, elapsedNs);
+        }
+    }
+
+    public static byte[] growFlushBuffer(byte[] current, int needed) {
+        return grow(current, needed, INSTANCE.flushBufferBytes);
+    }
+
+    public static byte[] growReadBuffer(byte[] current, int needed) {
+        return grow(current, needed, INSTANCE.readBufferBytes);
+    }
+
+    public static byte[] growRecompressBuffer(byte[] current, int needed) {
+        return grow(current, needed, INSTANCE.recompressBufferBytes);
+    }
+
+    /** Same behavior as "if null or too small, allocate", but tallies how much memory it added. */
+    private static byte[] grow(byte[] current, int needed, LongAdder tally) {
+        if (current != null && current.length >= needed) return current;
+        tally.add((long) needed - (current == null ? 0 : current.length));
+        return new byte[needed];
+    }
+
     public static boolean isEnabled() {
         return enabled;
     }
@@ -212,6 +297,13 @@ public final class LinearStats {
         s.wrapperCacheMisses.reset();
         s.residentReloads.reset();
         s.residentEvictions.reset();
+
+        s.backupsCreated.reset();  s.backupsRefreshed.reset();  s.backupNs.reset();
+        s.recompressJobs.reset();  s.recompressNs.reset();  s.recompressBytesSaved.reset();
+        s.recompressDiscarded.reset();  s.recompressDiscardedNs.reset();
+        s.barrierCount.reset();  s.barrierNs.reset();  s.maxBarrierNs.set(0);
+        s.serverBarrierCount.reset();  s.serverBarrierNs.reset();  s.maxServerBarrierNs.set(0);
+        // buffer-growth tallies are deliberately NOT reset (see field comment)
 
         s.resetTimeMs = System.currentTimeMillis();
     }

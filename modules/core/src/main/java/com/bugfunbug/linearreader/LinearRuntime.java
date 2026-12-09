@@ -273,7 +273,10 @@ public final class LinearRuntime {
         try {
             runRegionIoTasks(regions, action, task);
         } finally {
-            long elapsedMs = (System.nanoTime() - startNs) / 1_000_000L;
+            long elapsedNs = System.nanoTime() - startNs;
+            long elapsedMs = elapsedNs / 1_000_000L;
+            LinearStats.recordBlockingBarrier(elapsedNs,
+                    "Server thread".equals(Thread.currentThread().getName()));
             if (threshold >= 0 && elapsedMs > threshold) {
                 LOGGER.warn(
                         "[LinearReader] Slow blocking {} barrier: {} region(s) took {}ms total "

@@ -1,6 +1,7 @@
 package com.bugfunbug.linearreader.linear;
 
 import com.bugfunbug.linearreader.LinearRuntime;
+import com.bugfunbug.linearreader.LinearStats;
 import com.bugfunbug.linearreader.StoragePolicyManager;
 import com.bugfunbug.linearreader.config.LinearConfig;
 
@@ -614,6 +615,7 @@ public final class IdleRecompressor {
             boolean reuseBuffers)
             throws IOException {
         reuseBuffers = reuseBuffers && !SMALL_HEAP;
+        final long recompressStartNs = System.nanoTime();
         if (targetAlgorithm == CompressionAlgorithm.Algorithm.ZSTD
                 && !ZstdSupport.isStreamingSupported()
                 && targetLevelOrQuality > ZstdSupport.FALLBACK_ONE_SHOT_MAX_LEVEL) {
@@ -669,9 +671,7 @@ public final class IdleRecompressor {
             }
             bodyLen = (int) expected;
             byte[][] pool = TL_RECOMPRESS_BUFS.get();
-            if (pool[0] == null || pool[0].length < bodyLen) {
-                pool[0] = new byte[bodyLen];
-            }
+            pool[0] = LinearStats.growRecompressBuffer(pool[0], bodyLen);
             body = pool[0];
             long decoded = ZstdSupport.decompress(body, 0, bodyLen,
                     encoded.compressedBody, 0, encoded.compressedBodyLength);
@@ -711,9 +711,7 @@ public final class IdleRecompressor {
             byte[] outBuf;
             if (reuseBuffers) {
                 byte[][] outPool = TL_RECOMPRESS_BUFS.get();
-                if (outPool[1] == null || outPool[1].length < outCapacity) {
-                    outPool[1] = new byte[outCapacity];
-                }
+                outPool[1] = LinearStats.growRecompressBuffer(outPool[1], outCapacity);
                 outBuf = outPool[1];
             } else {
                 outBuf = new byte[outCapacity];
@@ -766,6 +764,7 @@ public final class IdleRecompressor {
             if (hook != null) hook.run();
             // Cheap early exit; the authoritative check is the locked one below.
             if (isRegionUnstable(src)) {
+                LinearStats.recordRecompressDiscarded(System.nanoTime() - recompressStartNs);
                 return new RecompressResult(RecompressOutcome.UNSTABLE_SKIPPED, 0L);
             }
         }
@@ -794,6 +793,7 @@ public final class IdleRecompressor {
                         Files.deleteIfExists(wip);
                     } catch (IOException ignored) {
                     }
+                    LinearStats.recordRecompressDiscarded(System.nanoTime() - recompressStartNs);
                     return new RecompressResult(RecompressOutcome.UNSTABLE_SKIPPED, 0L);
                 }
                 moveReplacing(wip, dst);
@@ -808,6 +808,9 @@ public final class IdleRecompressor {
             moveReplacing(wip, dst);
         }
 
+        if (inPlace) {
+            LinearStats.recordRecompressDone(System.nanoTime() - recompressStartNs, compBodyLen - (long) newLen);
+        }
         return new RecompressResult(RecompressOutcome.UPGRADED, compBodyLen - (long) newLen);
     }
 

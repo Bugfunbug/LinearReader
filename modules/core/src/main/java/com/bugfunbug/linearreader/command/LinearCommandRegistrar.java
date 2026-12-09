@@ -194,35 +194,58 @@ public final class LinearCommandRegistrar {
     // /linearreader storage
     // ---------------------------------------------------------------------------
     private static int executeStorage(CommandContext<CommandSourceStack> ctx) {
-        MinecraftServer server    = ctx.getSource().getServer();
-        Path            worldRoot = LinearRuntime.resolveWorldRoot(server);
+        CommandSourceStack source    = ctx.getSource();
+        Path               worldRoot = LinearRuntime.resolveWorldRoot(source.getServer());
 
-        long[] linBytes = {0}, linCount = {0};
-        long[] bakBytes = {0}, bakCount = {0};
+        source.sendSuccess(() -> Component.literal(
+                "§6[LinearReader] Scanning world files - results will appear here."), false);
 
-        try (Stream<Path> stream = Files.walk(worldRoot)) {
-            stream.filter(Files::isRegularFile).forEach(p -> {
-                String name = p.getFileName().toString();
-                try {
-                    if (name.endsWith(".linear.bak")) {
-                        bakBytes[0] += Files.size(p); bakCount[0]++;
-                    } else if (name.endsWith(".linear")) {
-                        linBytes[0] += Files.size(p); linCount[0]++;
-                    }
-                } catch (IOException ignored) {}
-            });
-        } catch (IOException e) {
-            ctx.getSource().sendFailure(Component.literal(
-                    "[LinearReader] Could not walk world directory: " + e.getMessage()));
-            return 0;
-        }
+        Thread storageThread = new Thread(() -> {
+            long[] linBytes = {0}, linCount = {0};
+            long[] bakBytes = {0}, bakCount = {0};
+            long[] quarBytes = {0}, quarCount = {0};
 
-        final String msg = "§6[LinearReader] Storage Info\n"
-                + "§7  .linear files : §f" + linCount[0] + " (" + fmtSize(linBytes[0]) + ")\n"
-                + "§7  .linear.bak   : §f" + bakCount[0] + " (" + fmtSize(bakBytes[0]) + ")\n"
-                + "§7  Total on disk : §f" + fmtSize(linBytes[0] + bakBytes[0]);
-        ctx.getSource().sendSuccess(() -> Component.literal(msg), false);
-        return (int) Math.min(linCount[0], Integer.MAX_VALUE);
+            try (Stream<Path> stream = Files.walk(worldRoot)) {
+                stream.filter(Files::isRegularFile).forEach(p -> {
+                    String name = p.getFileName().toString();
+                    Path parent = p.getParent();
+                    boolean quarantined = parent != null && parent.getFileName() != null
+                            && "corrupted".equals(parent.getFileName().toString());
+                    try {
+                        if (quarantined) {
+                            if (name.endsWith(".linear") || name.endsWith(".linear.bak")) {
+                                quarBytes[0] += Files.size(p); quarCount[0]++;
+                            }
+                        } else if (name.endsWith(".linear.bak")) {
+                            bakBytes[0] += Files.size(p); bakCount[0]++;
+                        } else if (name.endsWith(".linear")) {
+                            linBytes[0] += Files.size(p); linCount[0]++;
+                        }
+                    } catch (IOException ignored) {}
+                });
+            } catch (IOException e) {
+                sendFromThread(source, "§c[LinearReader] Could not walk world directory: " + e.getMessage());
+                return;
+            }
+
+            StringBuilder msg = new StringBuilder("§6[LinearReader] Storage Info\n")
+                    .append("§7  .linear files : §f").append(linCount[0])
+                    .append(" (").append(fmtSize(linBytes[0])).append(")\n")
+                    .append("§7  .linear.bak   : §f").append(bakCount[0])
+                    .append(" (").append(fmtSize(bakBytes[0])).append(")\n");
+            if (quarCount[0] > 0) {
+                msg.append("§7  Quarantined   : §e").append(quarCount[0])
+                        .append(" (").append(fmtSize(quarBytes[0]))
+                        .append(") §8in corrupted/ folders - safe to delete once you no longer need them\n");
+            }
+            msg.append("§7  Total on disk : §f").append(fmtSize(linBytes[0] + bakBytes[0] + quarBytes[0]))
+                    .append('\n').append(StorageReport.build(linBytes[0], bakBytes[0]));
+            sendFromThread(source, msg.toString());
+        }, "linearreader-storage");
+
+        storageThread.setDaemon(true);
+        storageThread.start();
+        return 1;
     }
 
     // ---------------------------------------------------------------------------

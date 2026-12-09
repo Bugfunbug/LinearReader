@@ -1028,8 +1028,7 @@ public class LinearRegionFile {
         int bodySize   = INNER_HEADER_SIZE + totalBytes;
 
         byte[][] bufs = TL_FLUSH_BUFS.get();
-        if (bufs[0] == null || bufs[0].length < bodySize)
-            bufs[0] = new byte[bodySize];
+        bufs[0] = LinearStats.growFlushBuffer(bufs[0], bodySize);
         byte[] body = bufs[0];
 
         long buildStartNs = System.nanoTime();
@@ -1038,8 +1037,7 @@ public class LinearRegionFile {
 
         int    maxCompLen    = (int) ZstdSupport.compressBound(bodySize);
         int outCapacity = 32 + maxCompLen + 8;
-        if (bufs[1] == null || bufs[1].length < outCapacity)
-            bufs[1] = new byte[outCapacity];
+        bufs[1] = LinearStats.growFlushBuffer(bufs[1], outCapacity);
         byte[] out = bufs[1];
 
         long compressStartNs = System.nanoTime();
@@ -1230,7 +1228,12 @@ public class LinearRegionFile {
             getBackupExecutor().submit(() -> {
                 try {
                     CompressionAlgorithm.Algorithm algorithm = resolveBackupAlgorithm();
-                    IdleRecompressor.recompressFileTo(src, bak, algorithm, resolveBackupTargetLevelOrQuality(algorithm), true);
+                    long backupStartNs = System.nanoTime();
+                    IdleRecompressor.RecompressResult backupResult = IdleRecompressor.recompressFileTo(
+                            src, bak, algorithm, resolveBackupTargetLevelOrQuality(algorithm), true);
+                    if (backupResult.outcome() == IdleRecompressor.RecompressOutcome.UPGRADED) {
+                        LinearStats.recordBackup(false, System.nanoTime() - backupStartNs);
+                    }
                     completeBackupTask(scheduledMutationVersion);
                     LinearRuntime.LOGGER.debug("[LinearReader] Created backup: {}", bak.getFileName());
                 } catch (IOException e) {
@@ -1265,7 +1268,12 @@ public class LinearRegionFile {
             getBackupExecutor().submit(() -> {
                 try {
                     CompressionAlgorithm.Algorithm algorithm = resolveBackupAlgorithm();
-                    IdleRecompressor.recompressFileTo(src, bak, algorithm, resolveBackupTargetLevelOrQuality(algorithm),true);
+                    long backupStartNs = System.nanoTime();
+                    IdleRecompressor.RecompressResult backupResult = IdleRecompressor.recompressFileTo(
+                            src, bak, algorithm, resolveBackupTargetLevelOrQuality(algorithm), true);
+                    if (backupResult.outcome() == IdleRecompressor.RecompressOutcome.UPGRADED) {
+                        LinearStats.recordBackup(true, System.nanoTime() - backupStartNs);
+                    }
                     completeBackupTask(scheduledMutationVersion);
                     LinearRuntime.LOGGER.debug("[LinearReader] Refreshed backup: {} ({} changed chunk(s), {} changed byte(s))",
                             bak.getFileName(), changedChunkCount, changedBytes);
@@ -1360,9 +1368,7 @@ public class LinearRegionFile {
 
         byte[] header = new byte[32];
         byte[][] readBufs = TL_READ_BUFS.get();
-        if (readBufs[0] == null || readBufs[0].length < compressedBodyLength) {
-            readBufs[0] = new byte[compressedBodyLength];
-        }
+        readBufs[0] = LinearStats.growReadBuffer(readBufs[0], compressedBodyLength);
         byte[] compressedBody = readBufs[0];
         byte[] footer = new byte[8];
 
